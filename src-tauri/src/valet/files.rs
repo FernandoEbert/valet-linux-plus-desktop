@@ -86,6 +86,7 @@ pub fn from_files(runner: &dyn HostRunner, env: &HostEnv, valet: Option<&Path>) 
         paths: config.paths.clone(),
         sites,
         services,
+        drivers: None,
         source: Source::Files,
         valet_path: valet.map(|v| v.to_string_lossy().into_owned()),
         warnings: services_warning.into_iter().collect(),
@@ -151,6 +152,8 @@ fn sites(layout: &Layout, config: &ConfigFile, global_php: Option<&str>) -> Vec<
                 phprc_php,
                 custom_nginx: custom_nginx.contains(name.as_str()),
                 proxy_host: None,
+                driver: None,
+                pinned_driver: None,
             }
         })
         .collect();
@@ -253,6 +256,8 @@ fn proxies(layout: &Layout, served: &BTreeMap<String, Option<PathBuf>>, secured:
                 phprc_php: None,
                 custom_nginx: false,
                 proxy_host: Some(host),
+                driver: None,
+                pinned_driver: None,
             })
         })
         .collect()

@@ -25,6 +25,9 @@ const ACTION_TIMEOUT: Duration = Duration::from_secs(600);
 static SITE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$").expect("valid regex"));
 static PHP_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d\.\d{1,2}$").expect("valid regex"));
+/// Same shape `ValetDriver::resolve()` accepts in the CLI.
+static DRIVER_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(?:(?:Specific|Custom)\\)?[A-Za-z0-9_]{1,64}ValetDriver$").expect("valid regex"));
 
 /// Service keys accepted by `valet start|stop|restart [services]*`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +92,11 @@ pub enum Action {
     },
     Unisolate {
         site: String,
+    },
+    /// Pins the driver of a site; `None` goes back to the automatic detection.
+    Driver {
+        site: String,
+        driver: Option<String>,
     },
     Use {
         php: String,
@@ -180,6 +188,13 @@ impl Action {
                 vec!["isolate".into(), php_version(php)?, format!("--site={}", site_name(site)?)]
             }
             Self::Unisolate { site } => vec!["unisolate".into(), format!("--site={}", site_name(site)?)],
+            Self::Driver { site, driver } => {
+                let target = match driver {
+                    Some(driver) => driver_id(driver)?,
+                    None => "--auto".to_owned(),
+                };
+                vec!["driver".into(), target, format!("--site={}", site_name(site)?)]
+            }
             Self::UseCli { php } => vec!["cli-php".into(), php_version(php)?],
             Self::Use { php, update_cli } => {
                 let mut args = vec!["use".into(), php_version(php)?];
@@ -210,6 +225,14 @@ fn php_version(value: &str) -> Result<String, ActionError> {
         Ok(value.to_owned())
     } else {
         Err(invalid("php", format!("'{value}' is not a PHP version like 8.3")))
+    }
+}
+
+fn driver_id(value: &str) -> Result<String, ActionError> {
+    if DRIVER_RE.is_match(value) {
+        Ok(value.to_owned())
+    } else {
+        Err(invalid("driver", format!("'{value}' is not a Valet driver")))
     }
 }
 
@@ -359,6 +382,15 @@ mod tests {
         assert_eq!(args(Action::Unsecure { site: "app.trice".into() }), ["unsecure", "app.trice"]);
         assert_eq!(args(Action::Isolate { site: "shop".into(), php: "7.4".into() }), ["isolate", "7.4", "--site=shop"]);
         assert_eq!(args(Action::Unisolate { site: "shop".into() }), ["unisolate", "--site=shop"]);
+        assert_eq!(
+            args(Action::Driver { site: "shop".into(), driver: Some(r"Specific\WordPressValetDriver".into()) }),
+            ["driver", r"Specific\WordPressValetDriver", "--site=shop"]
+        );
+        assert_eq!(
+            args(Action::Driver { site: "shop".into(), driver: Some("LaravelValetDriver".into()) }),
+            ["driver", "LaravelValetDriver", "--site=shop"]
+        );
+        assert_eq!(args(Action::Driver { site: "shop".into(), driver: None }), ["driver", "--auto", "--site=shop"]);
         assert_eq!(args(Action::Use { php: "8.3".into(), update_cli: true }), ["use", "8.3", "--update-cli"]);
         assert_eq!(args(Action::Unlink { name: "shop".into() }), ["unlink", "shop"]);
         assert_eq!(args(Action::Forget { path: "/gone/dir".into() }), ["forget", "/gone/dir"]);
@@ -381,6 +413,11 @@ mod tests {
             Action::Secure { site: "../etc".into() },
             Action::Unlink { name: String::new() },
             Action::Isolate { site: "shop".into(), php: "latest".into() },
+            Action::Driver { site: "shop".into(), driver: Some("--auto".into()) },
+            Action::Driver { site: "shop".into(), driver: Some("wordpress".into()) },
+            Action::Driver { site: "shop".into(), driver: Some(r"Other\WordPressValetDriver".into()) },
+            Action::Driver { site: "shop".into(), driver: Some(r"..\..\EvilValetDriver".into()) },
+            Action::Driver { site: "--help".into(), driver: None },
             Action::Use { php: "8.3 --ignore-ext".into(), update_cli: false },
             Action::Park { path: "relative/dir".into() },
             Action::Park { path: "/definitely/not/here".into() },
@@ -398,6 +435,11 @@ mod tests {
         assert_eq!(action, Action::Restart { service: Some(ValetService::Nginx) });
         let action: Action = serde_json::from_str(r#"{"kind":"use","php":"8.4","update_cli":false}"#).unwrap();
         assert_eq!(action, Action::Use { php: "8.4".into(), update_cli: false });
+        let action: Action =
+            serde_json::from_str(r#"{"kind":"driver","site":"shop","driver":"Custom\\SampleValetDriver"}"#).unwrap();
+        assert_eq!(action, Action::Driver { site: "shop".into(), driver: Some(r"Custom\SampleValetDriver".into()) });
+        let action: Action = serde_json::from_str(r#"{"kind":"driver","site":"shop","driver":null}"#).unwrap();
+        assert_eq!(action, Action::Driver { site: "shop".into(), driver: None });
         assert!(serde_json::from_str::<Action>(r#"{"kind":"uninstall"}"#).is_err());
         assert!(serde_json::from_str::<Action>(r#"{"kind":"restart","service":"sshd"}"#).is_err());
     }
@@ -410,6 +452,7 @@ mod tests {
         assert!(!Action::Park { path: "/x".into() }.privileged());
         assert!(!Action::Link { path: "/x".into(), name: "a".into() }.privileged());
         assert!(!Action::Unlink { name: "a".into() }.privileged());
+        assert!(!Action::Driver { site: "a".into(), driver: None }.privileged());
     }
 
     /// Records privileged calls instead of running pkexec.

@@ -36,6 +36,10 @@ pub struct ValetState {
     pub sites: Vec<Site>,
     #[serde(default)]
     pub services: Vec<Service>,
+    /// Drivers a site can be pinned to with `valet driver`. `None` when the CLI doesn't
+    /// support it (valet < 2.6.0 or the files fallback).
+    #[serde(default)]
+    pub drivers: Option<Vec<Driver>>,
 
     // Added by the app, not part of the CLI payload.
     #[serde(default)]
@@ -101,6 +105,24 @@ pub struct Site {
     pub custom_nginx: bool,
     #[serde(default)]
     pub proxy_host: Option<String>,
+    /// Driver that serves the site: the pinned one, or the detected one. `None` for proxies
+    /// and when the CLI doesn't report it.
+    #[serde(default)]
+    pub driver: Option<String>,
+    /// Driver pinned with `valet driver`; it may no longer exist, `driver` is the one in use.
+    #[serde(default)]
+    pub pinned_driver: Option<String>,
+}
+
+/// A Valet driver, identified like the CLI queues it: `LaravelValetDriver`,
+/// `Specific\WordPressValetDriver` or `Custom\SampleValetDriver`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Driver {
+    pub id: String,
+    pub name: String,
+    /// Lives in `~/.config/valet/Drivers`.
+    #[serde(default)]
+    pub custom: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
