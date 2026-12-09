@@ -1,11 +1,25 @@
 <script setup lang="ts">
-import { ref } from "vue";
-import type { Site, SiteType } from "../types/valet";
+import { computed, ref } from "vue";
+import type { Driver, Site, SiteType } from "../types/valet";
+import DriverDialog from "./DriverDialog.vue";
+import IsolatePhpDialog from "./IsolatePhpDialog.vue";
 import SiteActions from "./SiteActions.vue";
 
-defineProps<{ sites: Site[]; phpVersions: string[] }>();
+const props = defineProps<{
+  sites: Site[];
+  phpVersions: string[];
+  globalPhp: string | null;
+  /** null when the installed valet has no `valet driver` command. */
+  drivers: Driver[] | null;
+}>();
 
 const openError = ref<string | null>(null);
+// One dialog for the whole table. Keyed by name, so it closes by itself if the site goes away.
+const dialog = ref<{ kind: "isolate" | "driver"; site: string } | null>(null);
+const dialogSite = (kind: "isolate" | "driver") =>
+  computed(() => (dialog.value?.kind === kind ? (props.sites.find((s) => s.name === dialog.value?.site) ?? null) : null));
+const isolating = dialogSite("isolate");
+const changingDriver = dialogSite("driver");
 
 const typeClass: Record<SiteType, string> = {
   parked: "bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:ring-sky-900",
@@ -62,7 +76,13 @@ function phpSource(site: Site): string | null {
               <span v-else class="text-zinc-400">—</span>
             </td>
             <td class="px-3 py-2 text-right whitespace-nowrap">
-              <SiteActions :site="site" :php-versions="phpVersions" @error="openError = $event" />
+              <SiteActions
+                :site="site"
+                :drivers="drivers"
+                @error="openError = $event"
+                @isolate="dialog = { kind: 'isolate', site: site.name }"
+                @driver="dialog = { kind: 'driver', site: site.name }"
+              />
             </td>
           </tr>
           <tr v-if="!sites.length">
@@ -71,5 +91,8 @@ function phpSource(site: Site): string | null {
         </tbody>
       </table>
     </div>
+
+    <IsolatePhpDialog :site="isolating" :php-versions="phpVersions" :global-php="globalPhp" @close="dialog = null" />
+    <DriverDialog :site="changingDriver" :drivers="drivers ?? []" @close="dialog = null" />
   </div>
 </template>

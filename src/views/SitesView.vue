@@ -4,6 +4,7 @@ import { storeToRefs } from "pinia";
 import { computed, ref } from "vue";
 import LinkDialog from "../components/LinkDialog.vue";
 import SiteTable from "../components/SiteTable.vue";
+import { driverName } from "../drivers";
 import { useValetStore } from "../stores/valet";
 
 const { state } = storeToRefs(useValetStore());
@@ -16,7 +17,8 @@ const sites = computed(() => {
   if (!terms.length) return all;
 
   return all.filter((site) => {
-    const haystack = [site.name, site.domain, site.path, site.proxy_host, site.type, site.php]
+    const driver = driverName(site.driver, state.value?.drivers ?? null);
+    const haystack = [site.name, site.domain, site.path, site.proxy_host, site.type, site.php, driver]
       .filter(Boolean)
       .join(" ")
       .toLowerCase();
@@ -36,7 +38,7 @@ async function pickFolder(): Promise<void> {
       <input
         v-model="query"
         type="search"
-        placeholder="Filter by name, domain, folder, PHP…"
+        placeholder="Filter by name, domain, folder, PHP, driver…"
         class="w-full max-w-md rounded-md border border-zinc-300 bg-white px-3 py-1.5 outline-none placeholder:text-zinc-400 focus:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900"
         autofocus
       />
@@ -50,7 +52,12 @@ async function pickFolder(): Promise<void> {
       </button>
     </div>
 
-    <SiteTable :sites="sites" :php-versions="state?.php.installed ?? []" />
+    <SiteTable
+      :sites="sites"
+      :php-versions="state?.php.installed ?? []"
+      :global-php="state?.php.global ?? null"
+      :drivers="state?.drivers ?? null"
+    />
     <LinkDialog :path="linkPath" :domain="state?.domain ?? 'test'" @close="linkPath = null" />
   </div>
 </template>

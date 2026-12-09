@@ -28,6 +28,18 @@ export interface Site {
   phprc_php: string | null;
   custom_nginx: boolean;
   proxy_host: string | null;
+  /** Driver in use: the pinned one, or the detected one. null for proxies and valet < 2.6. */
+  driver: string | null;
+  /** Driver pinned with `valet driver`; it may no longer exist. */
+  pinned_driver: string | null;
+}
+
+/** Identified like the CLI queues it: `LaravelValetDriver`, `Specific\WordPressValetDriver`. */
+export interface Driver {
+  id: string;
+  name: string;
+  /** Lives in ~/.config/valet/Drivers */
+  custom: boolean;
 }
 
 export interface Service {
@@ -48,6 +60,8 @@ export interface ValetState {
   paths: string[];
   sites: Site[];
   services: Service[];
+  /** null when the CLI has no `valet driver` (valet < 2.6 or the files fallback). */
+  drivers: Driver[] | null;
   source: Source;
   valet_path: string | null;
   warnings: string[];
@@ -64,6 +78,8 @@ export type Action =
   | { kind: "unlink"; name: string }
   | { kind: "secure" | "unsecure" | "unisolate"; site: string }
   | { kind: "isolate"; site: string; php: string }
+  /** `driver: null` goes back to the automatic detection. */
+  | { kind: "driver"; site: string; driver: string | null }
   | { kind: "use"; php: string; update_cli: boolean }
   /** Only the CLI `php` (update-alternatives), without touching the version Valet serves. */
   | { kind: "use_cli"; php: string };

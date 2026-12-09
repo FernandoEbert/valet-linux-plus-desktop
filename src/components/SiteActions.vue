@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
+import { driverName } from "../drivers";
 import { useActionsStore } from "../stores/actions";
-import type { Site } from "../types/valet";
+import type { Driver, Site } from "../types/valet";
 
-const props = defineProps<{ site: Site; phpVersions: string[] }>();
-const emit = defineEmits<{ error: [message: string] }>();
+/** `drivers` is null when the installed valet has no `valet driver` command. */
+const props = defineProps<{ site: Site; drivers: Driver[] | null }>();
+const emit = defineEmits<{ error: [message: string]; isolate: []; driver: [] }>();
 
 const actions = useActionsStore();
 const open = ref(false);
@@ -64,12 +66,14 @@ const secure = () =>
         )
       : actions.run({ kind: "secure", site: props.site.name }, { label: `Securing ${props.site.name}` }),
   );
-const isolate = (php: string) =>
-  guard(() =>
-    actions.run({ kind: "isolate", site: props.site.name, php }, { label: `Isolating ${props.site.name} to PHP ${php}` }),
-  );
-const unisolate = () =>
-  guard(() => actions.run({ kind: "unisolate", site: props.site.name }, { label: `Unisolating ${props.site.name}` }));
+// Both are picked in a dialog owned by the table: the lists are too long for this menu.
+function pick(dialog: "isolate" | "driver"): void {
+  close();
+  if (dialog === "isolate") emit("isolate");
+  else emit("driver");
+}
+
+const currentDriver = computed(() => driverName(props.site.driver, props.drivers));
 const unlink = () =>
   guard(() =>
     actions.run(
@@ -118,21 +122,20 @@ const item =
 
       <template v-if="site.type !== 'proxy'">
         <div class="my-1 border-t border-zinc-100 dark:border-zinc-800" />
-        <p class="px-3 pt-1 pb-0.5 text-xs text-zinc-500">Isolate PHP</p>
+        <button type="button" :class="item" role="menuitem" @click="pick('isolate')">
+          <span>Isolate PHP…</span>
+          <span class="font-mono text-xs text-zinc-500">{{ site.php ?? "" }}</span>
+        </button>
         <button
-          v-for="php in phpVersions"
-          :key="php"
           type="button"
           :class="item"
           role="menuitem"
-          :disabled="site.isolated_php === php"
-          @click="isolate(php)"
+          :disabled="!drivers"
+          :title="drivers ? undefined : 'Requires valet-linux-plus 2.6 or newer'"
+          @click="pick('driver')"
         >
-          <span class="font-mono text-xs">PHP {{ php }}</span>
-          <span v-if="site.isolated_php === php" class="text-xs text-zinc-500">current</span>
-        </button>
-        <button v-if="site.isolated_php" type="button" :class="item" role="menuitem" @click="unisolate">
-          Use global PHP
+          <span class="whitespace-nowrap">Change driver…</span>
+          <span class="truncate text-xs text-zinc-500">{{ drivers ? (currentDriver ?? "") : "valet 2.6+" }}</span>
         </button>
       </template>
 
