@@ -91,10 +91,43 @@ mod tests {
         let mut value: serde_json::Value = serde_json::from_str(V1).unwrap();
         value["new_top_level"] = serde_json::json!({"x": 1});
         value["sites"][0]["type"] = serde_json::json!("worktree");
-        value["sites"][0]["driver"] = serde_json::json!("laravel");
+        value["sites"][0]["worktree_of"] = serde_json::json!("shop");
 
         let state = parse(&value.to_string()).unwrap();
         assert_eq!(state.sites[0].site_type, SiteType::Other);
+    }
+
+    #[test]
+    fn drivers_are_absent_on_a_cli_without_valet_driver() {
+        let state = parse(V1).unwrap();
+
+        assert_eq!(state.drivers, None);
+        assert!(state.sites.iter().all(|s| s.driver.is_none() && s.pinned_driver.is_none()));
+    }
+
+    #[test]
+    fn parses_site_drivers() {
+        let mut value: serde_json::Value = serde_json::from_str(V1).unwrap();
+        value["drivers"] = serde_json::json!([
+            {"id": "LaravelValetDriver", "name": "Laravel", "custom": false},
+            {"id": "Custom\\SampleValetDriver", "name": "Sample", "custom": true},
+            {"id": "Specific\\WordPressValetDriver", "name": "WordPress"},
+        ]);
+        let shop = value["sites"].as_array().unwrap().iter().position(|s| s["name"] == "shop").unwrap();
+        value["sites"][shop]["driver"] = serde_json::json!("Specific\\WordPressValetDriver");
+        value["sites"][shop]["pinned_driver"] = serde_json::json!("Specific\\WordPressValetDriver");
+
+        let state = parse(&value.to_string()).unwrap();
+
+        let drivers = state.drivers.unwrap();
+        assert_eq!(drivers.len(), 3);
+        assert_eq!(drivers[1].id, r"Custom\SampleValetDriver");
+        assert!(drivers[1].custom);
+        assert!(!drivers[2].custom);
+
+        let shop = state.sites.iter().find(|s| s.name == "shop").unwrap();
+        assert_eq!(shop.driver.as_deref(), Some(r"Specific\WordPressValetDriver"));
+        assert_eq!(shop.pinned_driver, shop.driver);
     }
 
     #[test]

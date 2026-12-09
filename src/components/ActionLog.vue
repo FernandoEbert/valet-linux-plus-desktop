@@ -48,7 +48,7 @@ function output(entry: ActionEntry): string {
           <p class="font-medium">{{ entry.label }}</p>
           <p class="truncate font-mono text-xs text-zinc-500">
             {{ entry.result?.command ?? "" }}
-            <template v-if="status(entry) === 'running'">running…<template v-if="!store.sessionActive && entry.action.kind !== 'park' && entry.action.kind !== 'forget' && entry.action.kind !== 'link' && entry.action.kind !== 'unlink'"> (asks for your password once per session)</template></template>
+            <template v-if="status(entry) === 'running'">running…<template v-if="!store.sessionActive && entry.action.kind !== 'park' && entry.action.kind !== 'forget' && entry.action.kind !== 'link' && entry.action.kind !== 'unlink' && entry.action.kind !== 'driver'"> (asks for your password once per session)</template></template>
           </p>
         </div>
         <button

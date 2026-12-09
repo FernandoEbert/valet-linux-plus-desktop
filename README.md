@@ -15,7 +15,7 @@ It shows and manages your Valet environment from a window and the system tray: s
 ## Features
 
 - **Dashboard:** nginx, dnsmasq, PHP-FPM (global and isolated versions), MySQL/MariaDB, Redis and Mailpit with start, stop and restart; Valet version, domain and ports, the global PHP and the PHP your CLI resolves.
-- **Sites:** parked, linked and proxied sites in one table, with URL, type, effective PHP (isolated → `.valetphprc` → global), SSL, folder and custom nginx. Open in the browser or the file manager, secure/unsecure, isolate to any installed PHP, unlink, and link a new folder.
+- **Sites:** parked, linked and proxied sites in one table, with URL, type, effective PHP (isolated → `.valetphprc` → global), SSL, folder and custom nginx. Open in the browser or the file manager, secure/unsecure, isolate to any installed PHP, change the driver that serves the site, unlink, and link a new folder.
 - **Paths:** park and forget folders.
 - **PHP:** switch the version Valet serves (`valet use`, optionally `--update-cli`), or only the `php` of your terminal.
 - **Logs:** tail of the nginx logs in `~/.config/valet/Log`, with follow.
@@ -60,6 +60,8 @@ No minimum Valet version is required:
 |---|---|
 | `>= 2.1.3` | `valet state --json`, after checking its `schema_version` |
 | older, or when the command fails | read-only fallback that reads `~/.config/valet` and `systemctl` directly; the app shows a "limited data" notice |
+
+Changing the driver of a site needs valet-linux-plus `>= 2.6.0`, the first version with `valet driver`. With an older version the option stays disabled in the site menu.
 
 Secrets stored in `~/.config/valet/config.json` (such as database credentials) are never read into the app.
 
@@ -145,6 +147,7 @@ scripts/version.mjs           keeps the version in sync across manifests
 - [x] Actions through the CLI (allowlist, per-session `pkexec` broker, polkit policy), Paths, PHP and Logs
 - [x] System tray, autostart, start hidden, notifications and live updates
 - [x] Release CI: AppImage, `.deb`, `.rpm`, signed auto-update
+- [x] Driver per site (`valet driver`, valet-linux-plus 2.6.0)
 - [ ] Flatpak / Flathub
 
 ## License

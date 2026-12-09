@@ -150,7 +150,15 @@ mod tests {
         assert_eq!(files.php.cli, cli.php.cli);
         assert_eq!(files.php.installed, cli.php.installed);
         assert_eq!(files.valet_version, cli.valet_version);
-        assert_eq!(files.sites, cli.sites);
+        // Only the CLI can tell the driver of a site.
+        let without_drivers = |sites: &[crate::valet::model::Site]| -> Vec<_> {
+            sites
+                .iter()
+                .cloned()
+                .map(|site| crate::valet::model::Site { driver: None, pinned_driver: None, ..site })
+                .collect()
+        };
+        assert_eq!(files.sites, without_drivers(&cli.sites));
         assert_eq!(files.services, cli.services);
     }
 }

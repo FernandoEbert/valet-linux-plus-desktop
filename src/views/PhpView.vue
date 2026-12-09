@@ -71,7 +71,7 @@ const isolated = computed(() => (state.value?.sites ?? []).filter((s) => s.isola
       </ul>
       <p class="mt-2 text-xs text-zinc-500">
         <span class="font-mono">Use</span> changes the PHP Valet serves (<span class="font-mono">valet use</span>, which only
-        accepts the versions it supports; older ones can still be used per site with Isolate, Sites → ⋯).
+        accepts the versions it supports; older ones can still be used per site with Sites → ⋯ → Isolate PHP).
         <span class="font-mono">CLI</span> changes only the <span class="font-mono">php</span> command in the terminal
         (<span class="font-mono">update-alternatives</span>).
       </p>
