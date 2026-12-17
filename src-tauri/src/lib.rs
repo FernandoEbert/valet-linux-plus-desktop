@@ -23,6 +23,9 @@ pub fn run() {
             valet::actions::end_privileged_session,
             valet::logs::get_logs,
             valet::logs::read_log,
+            valet::supervisor::get_supervisor,
+            valet::supervisor::preview_supervisor_job,
+            valet::supervisor::supervisor_install_command,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -62,14 +62,84 @@ export interface ValetState {
   services: Service[];
   /** null when the CLI has no `valet driver` (valet < 2.6 or the files fallback). */
   drivers: Driver[] | null;
+  /** null when the CLI has no Supervisor jobs (valet < 2.7 or the files fallback). */
+  supervisor: SupervisorSummary | null;
   source: Source;
   valet_path: string | null;
   warnings: string[];
 }
 
+// Supervisor jobs (src-tauri/src/valet/model.rs and supervisor.rs, valet >= 2.7)
+
+/** RUNNING: every process runs; PARTIAL: some do; UNKNOWN: Supervisor is not running. */
+export type JobState = "RUNNING" | "PARTIAL" | "STARTING" | "BACKOFF" | "FATAL" | "STOPPING" | "STOPPED" | "UNKNOWN";
+
+export interface SupervisorProcess {
+  name: string;
+  state: string;
+  pid: number | null;
+  uptime: string | null;
+  description: string;
+}
+
+export interface SupervisorJob {
+  name: string;
+  /** The site that contains `directory`. */
+  site: string | null;
+  directory: string;
+  command: string;
+  /** "auto" (the PHP of the project), a version such as "8.3", or null to leave the command as is. */
+  php: string | null;
+  /** PHP version the command runs with; null when it doesn't start with `php`. */
+  php_resolved: string | null;
+  numprocs: number;
+  autostart: boolean;
+  autorestart: boolean;
+  extra: string;
+  created_at: string | null;
+  /** Processes in the RUNNING state. */
+  running: number;
+  state: JobState;
+  /** Log file name in ~/.config/valet/Log. */
+  log: string;
+  /** Only `get_supervisor` reports them; null in the state. */
+  processes: SupervisorProcess[] | null;
+}
+
+export interface SupervisorSummary {
+  /** Supervisor was selected in `valet install`. */
+  enabled: boolean;
+  /** The daemon answers; null when not enabled or its jobs couldn't be read. */
+  active: boolean | null;
+  jobs: SupervisorJob[];
+}
+
+/** `valet supervisor --json`: the jobs with their processes. */
+export interface SupervisorReport {
+  active: boolean;
+  jobs: SupervisorJob[];
+}
+
+/** A job as the forms edit it. */
+export interface SupervisorJobInput {
+  directory: string;
+  command: string;
+  php: string | null;
+  numprocs: number;
+  autostart: boolean;
+  autorestart: boolean;
+  extra: string;
+}
+
+/** What `--dry-run` prints, with the name the CLI picked. */
+export interface SupervisorPreview {
+  name: string | null;
+  config: string;
+}
+
 // Actions (src-tauri/src/valet/actions.rs): a closed set, validated again in Rust.
 
-export type ValetService = "nginx" | "php" | "dnsmasq" | "mysql" | "redis" | "mailpit";
+export type ValetService = "nginx" | "php" | "dnsmasq" | "mysql" | "redis" | "mailpit" | "supervisor";
 
 export type Action =
   | { kind: "start" | "stop" | "restart"; service: ValetService | null }
@@ -82,7 +152,14 @@ export type Action =
   | { kind: "driver"; site: string; driver: string | null }
   | { kind: "use"; php: string; update_cli: boolean }
   /** Only the CLI `php` (update-alternatives), without touching the version Valet serves. */
-  | { kind: "use_cli"; php: string };
+  | { kind: "use_cli"; php: string }
+  /** `name: null` lets the CLI name the job after the site and the command. */
+  | { kind: "supervisor_new"; name: string | null; job: SupervisorJobInput }
+  | { kind: "supervisor_edit"; name: string; job: SupervisorJobInput }
+  | { kind: "supervisor_remove"; name: string }
+  /** `name: null` acts on every job. */
+  | { kind: "supervisor_start" | "supervisor_stop" | "supervisor_restart"; name: string | null }
+  | { kind: "supervisor_rebuild" };
 
 export interface ActionResult {
   success: boolean;

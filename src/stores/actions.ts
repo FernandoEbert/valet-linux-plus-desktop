@@ -24,6 +24,19 @@ export interface RunOptions {
 
 export const actionKey = (action: Action): string => JSON.stringify(action);
 
+/** Kinds the CLI runs with sudo (`SUDO_COMMANDS`), mirroring `Action::privileged()` in Rust. */
+export const PRIVILEGED_KINDS: ReadonlySet<Action["kind"]> = new Set([
+  "start",
+  "stop",
+  "restart",
+  "secure",
+  "unsecure",
+  "isolate",
+  "unisolate",
+  "use",
+  "use_cli",
+]);
+
 /** How long a finished action stays on screen. */
 export const AUTO_DISMISS_MS = 30_000;
 

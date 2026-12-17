@@ -19,6 +19,20 @@ const siteCounts = computed(() => {
   ];
 });
 
+/** Shown once Supervisor is enabled (valet >= 2.7). */
+const jobCounts = computed(() => {
+  const supervisor = state.value?.supervisor;
+  if (!supervisor?.enabled) return null;
+  const jobs = supervisor.jobs;
+  return [
+    { label: "Jobs", value: jobs.length },
+    { label: "Running", value: jobs.filter((j) => j.state === "RUNNING").length },
+    { label: "Partial", value: jobs.filter((j) => j.state === "PARTIAL").length },
+    { label: "Failing", value: jobs.filter((j) => j.state === "FATAL" || j.state === "BACKOFF").length },
+    { label: "Stopped", value: jobs.filter((j) => j.state === "STOPPED").length },
+  ];
+});
+
 const cliMismatch = computed(() => {
   const php = state.value?.php;
   return !!php?.global && !!php.cli.version && !php.cli.version.startsWith(`${php.global}.`);
@@ -98,6 +112,19 @@ const cliMismatch = computed(() => {
         class="grid grid-cols-5 divide-x divide-zinc-200 rounded-lg border border-zinc-200 bg-white hover:border-zinc-300 dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700"
       >
         <div v-for="count in siteCounts" :key="count.label" class="px-4 py-3">
+          <p class="text-xl font-semibold tabular-nums">{{ count.value }}</p>
+          <p class="text-xs text-zinc-500">{{ count.label }}</p>
+        </div>
+      </RouterLink>
+    </section>
+
+    <section v-if="jobCounts">
+      <h2 class="mb-3 text-xs font-semibold tracking-wide text-zinc-500 uppercase">Supervisor</h2>
+      <RouterLink
+        to="/supervisor"
+        class="grid grid-cols-5 divide-x divide-zinc-200 rounded-lg border border-zinc-200 bg-white hover:border-zinc-300 dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700"
+      >
+        <div v-for="count in jobCounts" :key="count.label" class="px-4 py-3">
           <p class="text-xl font-semibold tabular-nums">{{ count.value }}</p>
           <p class="text-xs text-zinc-500">{{ count.label }}</p>
         </div>

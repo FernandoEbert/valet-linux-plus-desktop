@@ -40,6 +40,10 @@ pub struct ValetState {
     /// support it (valet < 2.6.0 or the files fallback).
     #[serde(default)]
     pub drivers: Option<Vec<Driver>>,
+    /// Valet's Supervisor and its jobs. `None` when the CLI doesn't support it (valet < 2.7.0,
+    /// the files fallback, or a section the app couldn't read).
+    #[serde(default)]
+    pub supervisor: Option<SupervisorSummary>,
 
     // Added by the app, not part of the CLI payload.
     #[serde(default)]
@@ -132,6 +136,108 @@ pub struct Service {
     /// `true` running, `false` stopped/failed, `None` not installed.
     #[serde(default)]
     pub active: Option<bool>,
+}
+
+/// The `supervisor` key of `valet state --json` (valet-linux-plus >= 2.7.0).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SupervisorSummary {
+    /// Supervisor was selected in `valet install`.
+    #[serde(default)]
+    pub enabled: bool,
+    /// The daemon answers. `None` when Supervisor isn't enabled or its jobs couldn't be read.
+    #[serde(default)]
+    pub active: Option<bool>,
+    #[serde(default)]
+    pub jobs: Vec<SupervisorJob>,
+}
+
+/// One state for the processes of a job, as the CLI aggregates them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum JobState {
+    /// Every process runs.
+    Running,
+    /// Some processes run.
+    Partial,
+    Starting,
+    Backoff,
+    Fatal,
+    Stopping,
+    Stopped,
+    /// The daemon is not running, or a state a future CLI may add.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
+/// A Supervisor job, as `valet state --json` and `valet supervisor --json` report it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SupervisorJob {
+    pub name: String,
+    /// The site that contains `directory`.
+    #[serde(default)]
+    pub site: Option<String>,
+    #[serde(default)]
+    pub directory: String,
+    #[serde(default)]
+    pub command: String,
+    /// `auto` (the PHP of the project), a version such as `8.3`, or `None` to leave the command as is.
+    #[serde(default)]
+    pub php: Option<String>,
+    /// PHP version the command runs with; `None` when it doesn't start with `php`.
+    #[serde(default)]
+    pub php_resolved: Option<String>,
+    #[serde(default = "one")]
+    pub numprocs: u32,
+    #[serde(default = "yes")]
+    pub autostart: bool,
+    #[serde(default = "yes")]
+    pub autorestart: bool,
+    #[serde(default)]
+    pub extra: String,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    /// Processes in the RUNNING state.
+    #[serde(default)]
+    pub running: u32,
+    #[serde(default)]
+    pub state: JobState,
+    /// Log file name in `~/.config/valet/Log`.
+    #[serde(default)]
+    pub log: String,
+    /// Only `valet supervisor --json` reports them; `None` in `valet state --json`.
+    #[serde(default)]
+    pub processes: Option<Vec<SupervisorProcess>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SupervisorProcess {
+    pub name: String,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub pid: Option<u32>,
+    #[serde(default)]
+    pub uptime: Option<String>,
+    #[serde(default)]
+    pub description: String,
+}
+
+/// `valet supervisor --json`: the jobs with their processes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SupervisorReport {
+    #[serde(default)]
+    pub active: bool,
+    #[serde(default)]
+    pub jobs: Vec<SupervisorJob>,
+}
+
+fn one() -> u32 {
+    1
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Clean PHP version for display. `valet state` <= 2.1.3 may glue extension noise to it

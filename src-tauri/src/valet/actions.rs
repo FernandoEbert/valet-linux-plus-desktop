@@ -18,6 +18,7 @@ use super::env::HostEnv;
 use super::locate::locate_valet;
 use super::privileged::{BrokerError, PrivilegedExec, SessionBroker};
 use super::runner::{CommandOutput, HostRunner, NativeRunner};
+use super::supervisor::{JobTarget, SupervisorJobInput, control_args, job_args, job_name};
 
 /// Privileged commands may install packages (`use`, `isolate`) and wait for a password.
 const ACTION_TIMEOUT: Duration = Duration::from_secs(600);
@@ -39,6 +40,8 @@ pub enum ValetService {
     Mysql,
     Redis,
     Mailpit,
+    /// Valet's Supervisor (`valet-supervisor`); stopping it stops every job.
+    Supervisor,
 }
 
 impl ValetService {
@@ -50,6 +53,7 @@ impl ValetService {
             Self::Mysql => "mysql",
             Self::Redis => "redis",
             Self::Mailpit => "mailpit",
+            Self::Supervisor => "supervisor",
         }
     }
 }
@@ -106,6 +110,30 @@ pub enum Action {
     UseCli {
         php: String,
     },
+    /// Creates a Supervisor job; `None` lets the CLI name it after the site and the command.
+    SupervisorNew {
+        name: Option<String>,
+        job: SupervisorJobInput,
+    },
+    SupervisorEdit {
+        name: String,
+        job: SupervisorJobInput,
+    },
+    SupervisorRemove {
+        name: String,
+    },
+    /// `None` = every job.
+    SupervisorStart {
+        name: Option<String>,
+    },
+    SupervisorStop {
+        name: Option<String>,
+    },
+    SupervisorRestart {
+        name: Option<String>,
+    },
+    /// Reads the PATH of the user's shell again and rewrites every job.
+    SupervisorRebuild,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -196,6 +224,13 @@ impl Action {
                 vec!["driver".into(), target, format!("--site={}", site_name(site)?)]
             }
             Self::UseCli { php } => vec!["cli-php".into(), php_version(php)?],
+            Self::SupervisorNew { name, job } => job_args(JobTarget::New { name: name.as_deref() }, job, false)?,
+            Self::SupervisorEdit { name, job } => job_args(JobTarget::Edit { name }, job, false)?,
+            Self::SupervisorRemove { name } => vec!["supervisor:remove".into(), job_name(name)?, "--yes".into()],
+            Self::SupervisorStart { name } => control_args("supervisor:start", name.as_deref())?,
+            Self::SupervisorStop { name } => control_args("supervisor:stop", name.as_deref())?,
+            Self::SupervisorRestart { name } => control_args("supervisor:restart", name.as_deref())?,
+            Self::SupervisorRebuild => vec!["supervisor:rebuild".into()],
             Self::Use { php, update_cli } => {
                 let mut args = vec!["use".into(), php_version(php)?];
                 if *update_cli {
@@ -208,7 +243,7 @@ impl Action {
     }
 }
 
-fn invalid(field: &'static str, reason: impl Into<String>) -> ActionError {
+pub(super) fn invalid(field: &'static str, reason: impl Into<String>) -> ActionError {
     ActionError::Invalid { field, reason: reason.into() }
 }
 
@@ -220,7 +255,7 @@ fn site_name(value: &str) -> Result<String, ActionError> {
     }
 }
 
-fn php_version(value: &str) -> Result<String, ActionError> {
+pub(super) fn php_version(value: &str) -> Result<String, ActionError> {
     if PHP_RE.is_match(value) {
         Ok(value.to_owned())
     } else {
@@ -243,7 +278,7 @@ fn absolute_path(value: &str) -> Result<String, ActionError> {
     Ok(value.to_owned())
 }
 
-fn existing_dir(value: &str) -> Result<String, ActionError> {
+pub(super) fn existing_dir(value: &str) -> Result<String, ActionError> {
     let path = absolute_path(value)?;
     if !Path::new(&path).is_dir() {
         return Err(invalid("path", format!("'{value}' is not a directory")));
@@ -267,9 +302,8 @@ pub fn run_action(
         _ => format!("valet {}", args.join(" ")),
     };
 
-    // Never block on a confirmation prompt: there is no terminal to answer it.
     if !action.helper_builtin() {
-        args.push("--no-interaction".into());
+        with_no_interaction(&mut args);
     }
 
     let out = if action.privileged() {
@@ -284,6 +318,13 @@ pub fn run_action(
     Ok(result(command, action.privileged(), out))
 }
 
+/// Never block on a confirmation prompt: there is no terminal to answer it. The flag goes before
+/// `--`, after which everything is the command of a Supervisor job.
+pub(super) fn with_no_interaction(args: &mut Vec<String>) {
+    let end = args.iter().position(|arg| arg == "--").unwrap_or(args.len());
+    args.insert(end, "--no-interaction".into());
+}
+
 fn result(command: String, privileged: bool, out: CommandOutput) -> ActionResult {
     ActionResult {
         success: out.success(),
@@ -296,7 +337,7 @@ fn result(command: String, privileged: bool, out: CommandOutput) -> ActionResult
 }
 
 /// The CLI colours its output; the UI shows plain text.
-fn strip_ansi(text: &str) -> String {
+pub(super) fn strip_ansi(text: &str) -> String {
     static ANSI_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\x1b\[[0-9;?]*[ -/]*[@-~]").expect("valid regex"));
     ANSI_RE.replace_all(text, "").trim().to_owned()
 }
@@ -394,6 +435,30 @@ mod tests {
         assert_eq!(args(Action::Use { php: "8.3".into(), update_cli: true }), ["use", "8.3", "--update-cli"]);
         assert_eq!(args(Action::Unlink { name: "shop".into() }), ["unlink", "shop"]);
         assert_eq!(args(Action::Forget { path: "/gone/dir".into() }), ["forget", "/gone/dir"]);
+        assert_eq!(args(Action::Restart { service: Some(ValetService::Supervisor) }), ["restart", "supervisor"]);
+        assert_eq!(
+            args(Action::SupervisorRemove { name: "shop-horizon".into() }),
+            ["supervisor:remove", "shop-horizon", "--yes"]
+        );
+        assert_eq!(
+            args(Action::SupervisorStart { name: Some("shop-horizon".into()) }),
+            ["supervisor:start", "shop-horizon"]
+        );
+        assert_eq!(args(Action::SupervisorStop { name: None }), ["supervisor:stop", "--all"]);
+        assert_eq!(args(Action::SupervisorRestart { name: None }), ["supervisor:restart", "--all"]);
+        assert_eq!(args(Action::SupervisorRebuild), ["supervisor:rebuild"]);
+    }
+
+    fn job_input(directory: &Path) -> SupervisorJobInput {
+        SupervisorJobInput {
+            directory: directory.to_string_lossy().into_owned(),
+            command: "php artisan horizon".into(),
+            php: Some("auto".into()),
+            numprocs: 1,
+            autostart: true,
+            autorestart: true,
+            extra: String::new(),
+        }
     }
 
     #[test]
@@ -423,6 +488,8 @@ mod tests {
             Action::Park { path: "/definitely/not/here".into() },
             Action::Forget { path: "-rf".into() },
             Action::Stop { service: Some(ValetService::Dnsmasq) },
+            Action::SupervisorRemove { name: "--all".into() },
+            Action::SupervisorRestart { name: Some("-h".into()) },
         ];
         for action in bad {
             assert!(matches!(action.to_args(), Err(ActionError::Invalid { .. })), "{action:?}");
@@ -440,6 +507,20 @@ mod tests {
         assert_eq!(action, Action::Driver { site: "shop".into(), driver: Some(r"Custom\SampleValetDriver".into()) });
         let action: Action = serde_json::from_str(r#"{"kind":"driver","site":"shop","driver":null}"#).unwrap();
         assert_eq!(action, Action::Driver { site: "shop".into(), driver: None });
+        let action: Action = serde_json::from_str(r#"{"kind":"stop","service":"supervisor"}"#).unwrap();
+        assert_eq!(action, Action::Stop { service: Some(ValetService::Supervisor) });
+        let action: Action = serde_json::from_str(r#"{"kind":"supervisor_rebuild"}"#).unwrap();
+        assert_eq!(action, Action::SupervisorRebuild);
+        let action: Action = serde_json::from_str(r#"{"kind":"supervisor_restart","name":null}"#).unwrap();
+        assert_eq!(action, Action::SupervisorRestart { name: None });
+        let action: Action = serde_json::from_str(
+            r#"{"kind":"supervisor_new","name":null,"job":{"directory":"/srv/shop","command":"php artisan horizon",
+                "php":"auto","numprocs":2,"autostart":true,"autorestart":false,"extra":""}}"#,
+        )
+        .unwrap();
+        assert!(
+            matches!(action, Action::SupervisorNew { name: None, ref job } if job.numprocs == 2 && !job.autorestart)
+        );
         assert!(serde_json::from_str::<Action>(r#"{"kind":"uninstall"}"#).is_err());
         assert!(serde_json::from_str::<Action>(r#"{"kind":"restart","service":"sshd"}"#).is_err());
     }
@@ -453,6 +534,34 @@ mod tests {
         assert!(!Action::Link { path: "/x".into(), name: "a".into() }.privileged());
         assert!(!Action::Unlink { name: "a".into() }.privileged());
         assert!(!Action::Driver { site: "a".into(), driver: None }.privileged());
+        assert!(Action::Stop { service: Some(ValetService::Supervisor) }.privileged());
+        assert!(!Action::SupervisorRemove { name: "a".into() }.privileged());
+        assert!(!Action::SupervisorRestart { name: None }.privileged());
+        assert!(!Action::SupervisorRebuild.privileged());
+    }
+
+    #[test]
+    fn runs_supervisor_jobs_as_the_user_with_the_flag_before_the_command() {
+        let fx = fx();
+        let dir = fx.root.join("projects/shop");
+        fs::create_dir_all(&dir).unwrap();
+        let cmd = format!(
+            "{} supervisor:new --dir={} --php=auto --numprocs=1 --no-interaction -- php artisan horizon",
+            fx.valet,
+            dir.display()
+        );
+        let runner = FakeRunner::new().ok(&cmd, "The job [shop-horizon] keeps `php artisan horizon` running.");
+        let mut privileged = FakePrivileged::default();
+
+        let action = Action::SupervisorNew { name: None, job: job_input(&dir) };
+        let result = run_action(&runner, &mut privileged, &fx.env, &action).unwrap();
+
+        assert!(result.success && !result.privileged);
+        assert!(privileged.calls.is_empty());
+        assert_eq!(
+            result.command,
+            format!("valet supervisor:new --dir={} --php=auto --numprocs=1 -- php artisan horizon", dir.display())
+        );
     }
 
     /// Records privileged calls instead of running pkexec.

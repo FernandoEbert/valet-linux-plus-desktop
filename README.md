@@ -14,13 +14,14 @@ It shows and manages your Valet environment from a window and the system tray: s
 
 ## Features
 
-- **Dashboard:** nginx, dnsmasq, PHP-FPM (global and isolated versions), MySQL/MariaDB, Redis and Mailpit with start, stop and restart; Valet version, domain and ports, the global PHP and the PHP your CLI resolves.
+- **Dashboard:** nginx, dnsmasq, PHP-FPM (global and isolated versions), MySQL/MariaDB, Redis, Mailpit and Supervisor with start, stop and restart; Valet version, domain and ports, the global PHP and the PHP your CLI resolves.
 - **Sites:** parked, linked and proxied sites in one table, with URL, type, effective PHP (isolated → `.valetphprc` → global), SSL, folder and custom nginx. Open in the browser or the file manager, secure/unsecure, isolate to any installed PHP, change the driver that serves the site, unlink, and link a new folder.
 - **Paths:** park and forget folders.
 - **PHP:** switch the version Valet serves (`valet use`, optionally `--update-cli`), or only the `php` of your terminal.
-- **Logs:** tail of the nginx logs in `~/.config/valet/Log`, with follow.
-- **Tray:** service status, restart all, quick access to sites. Closing the window keeps the app in the tray.
-- **Notifications** when a running service stops, and **live updates** when Valet changes from a terminal (`valet link`, `park`, `secure`…).
+- **Supervisor:** keep queue workers, Horizon, the scheduler or a Vite dev server running in the background, like on Forge or RunCloud. List the jobs with their status (`RUNNING 2/5`), create and edit them with command presets and a live preview of the Supervisor config, start, stop, restart or remove them, and follow their processes and log. Jobs run with the PHP of their project.
+- **Logs:** tail of the nginx and Supervisor logs in `~/.config/valet/Log`, with follow.
+- **Tray:** service status, Supervisor jobs running, restart all, quick access to sites. Closing the window keeps the app in the tray.
+- **Notifications** when a running service stops or a Supervisor job keeps failing, and **live updates** when Valet changes from a terminal (`valet link`, `park`, `secure`, `supervisor:new`…).
 - **Start at login** (hidden in the tray) and **automatic updates**.
 
 ## Requirements
@@ -45,7 +46,7 @@ The app checks for a new version when it starts; you can also use **Settings →
 
 ## How privileges work
 
-Reading the state never needs root. Commands that the `valet` script itself runs with `sudo` (`start`, `stop`, `restart`, `secure`, `unsecure`, `use`, `isolate`, `unisolate`) go through a helper started with `pkexec` on the first privileged action of the session:
+Reading the state never needs root, and neither do the Supervisor jobs (`valet supervisor:*` runs as you). Commands that the `valet` script itself runs with `sudo` (`start`, `stop`, `restart`, `secure`, `unsecure`, `use`, `isolate`, `unisolate`) go through a helper started with `pkexec` on the first privileged action of the session:
 
 - it accepts only those commands, validated again on every request, and runs the same `valet` binary you would run with sudo;
 - it talks to the app only through its own stdin/stdout, so no other process can reach it;
@@ -62,6 +63,8 @@ No minimum Valet version is required:
 | older, or when the command fails | read-only fallback that reads `~/.config/valet` and `systemctl` directly; the app shows a "limited data" notice |
 
 Changing the driver of a site needs valet-linux-plus `>= 2.6.0`, the first version with `valet driver`. With an older version the option stays disabled in the site menu.
+
+Supervisor jobs need valet-linux-plus `>= 2.7.0`; before that the Supervisor screen is not listed. Supervisor itself is enabled once with `valet install` (the screen shows the command to copy).
 
 Secrets stored in `~/.config/valet/config.json` (such as database credentials) are never read into the app.
 
@@ -117,17 +120,19 @@ Update signing uses the `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_K
 ```
 src/                          Vue frontend
   stores/                     valet (state events), actions, updater
-  views/                      Dashboard, Sites, Paths, PHP, Logs, Settings
-  components/                 ServiceCard, SiteTable, SiteActions, ActionLog, UpdateBanner, ...
+  views/                      Dashboard, Sites, Paths, PHP, Supervisor (list, new, job), Logs, Settings
+  components/                 ServiceCard, SiteTable, SiteActions, SupervisorJobForm, LogTail, ActionLog, ...
+  supervisor.ts, polling.ts   job status labels and presets, polling while the window is visible
   types/valet.ts              TypeScript mirror of the state contract
 src-tauri/src/valet/          thin layer over the CLI
   state.rs, cli.rs, files.rs  `valet state --json`, schema check, read-only fallback
   actions.rs                  closed set of actions, validated, run through the CLI
+  supervisor.rs               `valet supervisor --json`, job arguments, `--dry-run` preview
   privileged.rs               per-session pkexec broker client
   logs.rs                     log listing and tail
   runner.rs, locate.rs        HostRunner (no shell, ever) and valet binary lookup
 src-tauri/src/app/            desktop shell
-  monitor.rs, watcher.rs      background polling, inotify, service-down notifications
+  monitor.rs, watcher.rs      background polling, inotify, service-down and job-failed notifications
   tray.rs, window.rs          tray menu, close to tray, single instance, --hidden
   settings.rs                 app preferences
 packaging/linux/              valet-helper (pkexec broker) and its polkit policy
@@ -148,6 +153,7 @@ scripts/version.mjs           keeps the version in sync across manifests
 - [x] System tray, autostart, start hidden, notifications and live updates
 - [x] Release CI: AppImage, `.deb`, `.rpm`, signed auto-update
 - [x] Driver per site (`valet driver`, valet-linux-plus 2.6.0)
+- [x] Supervisor jobs (`valet supervisor:*`, valet-linux-plus 2.7.0)
 - [ ] Flatpak / Flathub
 
 ## License

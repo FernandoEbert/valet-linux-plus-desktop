@@ -23,6 +23,16 @@ const nav = computed(() => [
   { to: "/sites", label: "Sites", count: state.value?.sites.length ?? null },
   { to: "/paths", label: "Paths", count: state.value?.paths.length ?? null },
   { to: "/php", label: "PHP", count: null },
+  // Only with a CLI that has Supervisor jobs (valet >= 2.7); the count needs it enabled.
+  ...(state.value?.supervisor
+    ? [
+        {
+          to: "/supervisor",
+          label: "Supervisor",
+          count: state.value.supervisor.enabled ? state.value.supervisor.jobs.length : null,
+        },
+      ]
+    : []),
   { to: "/logs", label: "Logs", count: null },
   { to: "/settings", label: "Settings", count: null },
 ]);

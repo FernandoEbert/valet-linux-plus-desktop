@@ -1,4 +1,5 @@
-//! Read-only access to the nginx logs in `~/.config/valet/Log`.
+//! Read-only access to the logs in `~/.config/valet/Log`: nginx, and the Supervisor jobs
+//! (`supervisor-<job>.log`, `supervisord.log`).
 //!
 //! Only plain file names listed in that directory are accepted, and only the tail of the file
 //! is read (site logs can grow to many MB).
@@ -86,8 +87,12 @@ pub fn tail_log(env: &HostEnv, name: &str, lines: usize) -> Result<LogTail, LogE
     let path = log_dir(env).join(name);
     let lines = lines.clamp(1, MAX_LINES);
 
-    let io_err = |source| LogError::Io { path: path.to_string_lossy().into(), source };
-    let (size, mut content, cut_start) = read_tail(&path).map_err(io_err)?;
+    let (size, mut content, cut_start) = match read_tail(&path) {
+        Ok(tail) => tail,
+        // A Supervisor job that never wrote anything has no log yet.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (0, String::new(), false),
+        Err(source) => return Err(LogError::Io { path: path.to_string_lossy().into(), source }),
+    };
 
     // Drop the partial first line when we started mid-file.
     if cut_start && let Some(idx) = content.find('\n') {
@@ -198,6 +203,16 @@ mod tests {
         assert_eq!(tail.lines.len(), MAX_LINES);
         assert!(tail.lines.iter().all(|l| l.len() == 99), "no partial first line");
         assert!(tail.truncated);
+    }
+
+    #[test]
+    fn a_missing_log_is_empty() {
+        let tmp = tempfile::tempdir().unwrap();
+        let env = env(tmp.path());
+
+        let tail = tail_log(&env, "supervisor-shop-horizon.log", 50).unwrap();
+
+        assert_eq!((tail.size, tail.lines.len(), tail.truncated), (0, 0, false));
     }
 
     #[test]
