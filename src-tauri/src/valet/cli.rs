@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use super::error::StateError;
-use super::model::{SUPPORTED_SCHEMA_VERSION, Source, ValetState, clean_php_version};
+use super::model::{SUPPORTED_SCHEMA_VERSION, Source, SupervisorSummary, ValetState, clean_php_version};
 use super::runner::HostRunner;
 
 pub fn from_cli(runner: &dyn HostRunner, valet: &Path) -> Result<ValetState, StateError> {
@@ -23,18 +23,27 @@ pub fn from_cli(runner: &dyn HostRunner, valet: &Path) -> Result<ValetState, Sta
 
 /// Parses the payload and checks `schema_version` before mapping it to the struct.
 pub fn parse(stdout: &str) -> Result<ValetState, StateError> {
-    let value: serde_json::Value = serde_json::from_str(json_body(stdout))?;
+    let mut value: serde_json::Value = serde_json::from_str(json_body(stdout))?;
 
     let found = value.get("schema_version").and_then(serde_json::Value::as_u64);
     if found != Some(SUPPORTED_SCHEMA_VERSION) {
         return Err(StateError::UnsupportedSchema { found, supported: SUPPORTED_SCHEMA_VERSION });
     }
 
-    Ok(serde_json::from_value(value)?)
+    // Read on its own, so a section the app can't map only hides the Supervisor screen instead of
+    // sending the whole state to the files fallback.
+    let supervisor = value.as_object_mut().and_then(|object| object.remove("supervisor"));
+    let mut state: ValetState = serde_json::from_value(value)?;
+    match supervisor.map(serde_json::from_value::<SupervisorSummary>) {
+        Some(Ok(summary)) => state.supervisor = Some(summary),
+        Some(Err(e)) => state.warnings.push(format!("could not read the supervisor section: {e}")),
+        None => {}
+    }
+    Ok(state)
 }
 
 /// PHP may print deprecation notices before the JSON; start at the first line opening an object.
-fn json_body(stdout: &str) -> &str {
+pub(super) fn json_body(stdout: &str) -> &str {
     let trimmed = stdout.trim_start();
     if trimmed.starts_with('{') {
         return trimmed;
@@ -42,14 +51,14 @@ fn json_body(stdout: &str) -> &str {
     stdout.find("\n{").map_or(stdout, |i| &stdout[i + 1..])
 }
 
-fn first_line(text: &str) -> Option<String> {
+pub(super) fn first_line(text: &str) -> Option<String> {
     text.lines().map(str::trim).find(|l| !l.is_empty()).map(str::to_owned)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::valet::model::SiteType;
+    use crate::valet::model::{JobState, SiteType};
     use crate::valet::runner::fake::FakeRunner;
 
     const V1: &str = include_str!("../../tests/fixtures/state_v1.json");
@@ -128,6 +137,63 @@ mod tests {
         let shop = state.sites.iter().find(|s| s.name == "shop").unwrap();
         assert_eq!(shop.driver.as_deref(), Some(r"Specific\WordPressValetDriver"));
         assert_eq!(shop.pinned_driver, shop.driver);
+    }
+
+    #[test]
+    fn supervisor_is_absent_on_a_cli_without_it() {
+        assert_eq!(parse(V1).unwrap().supervisor, None);
+    }
+
+    #[test]
+    fn parses_the_supervisor_summary() {
+        let mut value: serde_json::Value = serde_json::from_str(V1).unwrap();
+        value["supervisor"] = serde_json::json!({
+            "enabled": true,
+            "active": true,
+            "jobs": [
+                {"name": "shop-horizon", "site": "shop", "directory": "/home/user/projects/shop",
+                 "command": "php artisan horizon", "php": "auto", "php_resolved": "8.3", "numprocs": 1,
+                 "autostart": true, "autorestart": true, "extra": "", "created_at": null, "running": 1,
+                 "state": "RUNNING", "log": "supervisor-shop-horizon.log"},
+                {"name": "shop-queue", "numprocs": 5, "running": 2, "state": "PARTIAL"},
+                {"name": "later", "state": "SOMETHING_NEW"},
+            ],
+        });
+
+        let summary = parse(&value.to_string()).unwrap().supervisor.unwrap();
+
+        assert!(summary.enabled);
+        assert_eq!(summary.active, Some(true));
+        assert_eq!(summary.jobs[0].state, JobState::Running);
+        assert_eq!(summary.jobs[0].php_resolved.as_deref(), Some("8.3"));
+        assert_eq!(summary.jobs[0].processes, None, "valet state reports no processes");
+        assert_eq!(
+            (summary.jobs[1].state, summary.jobs[1].running, summary.jobs[1].numprocs),
+            (JobState::Partial, 2, 5)
+        );
+        assert!(summary.jobs[1].autostart && summary.jobs[1].autorestart, "defaults match the CLI");
+        assert_eq!(summary.jobs[2].state, JobState::Unknown);
+    }
+
+    #[test]
+    fn reads_a_disabled_supervisor() {
+        let mut value: serde_json::Value = serde_json::from_str(V1).unwrap();
+        value["supervisor"] = serde_json::json!({"enabled": false, "active": null, "jobs": []});
+
+        let summary = parse(&value.to_string()).unwrap().supervisor.unwrap();
+        assert_eq!(summary, SupervisorSummary::default());
+    }
+
+    #[test]
+    fn a_broken_supervisor_section_keeps_the_rest_of_the_state() {
+        let mut value: serde_json::Value = serde_json::from_str(V1).unwrap();
+        value["supervisor"] = serde_json::json!({"enabled": true, "jobs": [{"numprocs": "five"}]});
+
+        let state = parse(&value.to_string()).unwrap();
+
+        assert_eq!(state.supervisor, None);
+        assert_eq!(state.domain, "test");
+        assert!(state.warnings[0].contains("supervisor"));
     }
 
     #[test]

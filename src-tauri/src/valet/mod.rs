@@ -14,3 +14,4 @@ pub mod privileged;
 pub mod runner;
 pub mod services;
 pub mod state;
+pub mod supervisor;

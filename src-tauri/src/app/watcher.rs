@@ -38,14 +38,21 @@ fn content_hash(path: &Path) -> Option<u64> {
 
 /// Directories to watch, all non-recursively. Never recursive: `Sites/` holds symlinks to whole
 /// projects (node_modules, vendor…), which a recursive watch would follow, exhausting the
-/// inotify limit and refreshing on every file saved in any project.
+/// inotify limit and refreshing on every file saved in any project. `Supervisor/` holds the jobs
+/// (`jobs.json`) and the daemon's pid file, so jobs edited in a terminal show up right away.
 pub fn watch_set(valet_home: &Path, parked: &[String]) -> BTreeSet<PathBuf> {
     let sites_dir = valet_home.join("Sites");
-    [valet_home.to_path_buf(), sites_dir.clone(), valet_home.join("Nginx"), valet_home.join("Certificates")]
-        .into_iter()
-        .chain(parked.iter().map(PathBuf::from).filter(|p| *p != sites_dir))
-        .filter(|p| p.is_dir())
-        .collect()
+    [
+        valet_home.to_path_buf(),
+        sites_dir.clone(),
+        valet_home.join("Nginx"),
+        valet_home.join("Certificates"),
+        valet_home.join("Supervisor"),
+    ]
+    .into_iter()
+    .chain(parked.iter().map(PathBuf::from).filter(|p| *p != sites_dir))
+    .filter(|p| p.is_dir())
+    .collect()
 }
 
 /// Live inotify watches; recreated when the set of directories to watch changes.
@@ -109,6 +116,10 @@ mod tests {
         assert!(!is_relevant(&home.join("Log/nginx-error.log"), home));
         assert!(!is_relevant(&home.join("Log"), home));
         assert!(!is_relevant(&home.join("valet83.sock"), home));
+        assert!(is_relevant(&home.join("Supervisor/jobs.json"), home));
+        assert!(is_relevant(&home.join("Supervisor/supervisord.pid"), home));
+        assert!(!is_relevant(&home.join("Supervisor/supervisor.sock"), home));
+        assert!(!is_relevant(&home.join("Log/supervisor-shop-horizon.log"), home));
         assert!(is_relevant(Path::new("/home/dev/sites/new-project"), home));
     }
 
@@ -186,5 +197,20 @@ mod tests {
 
         assert!(!watcher.needs_restart(&home, &[a.to_string_lossy().into(), sites]));
         assert!(watcher.needs_restart(&home, &[a.to_string_lossy().into(), b.to_string_lossy().into()]));
+    }
+
+    #[test]
+    fn watches_the_supervisor_jobs_once_enabled() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("valet");
+        std::fs::create_dir_all(&home).unwrap();
+        let (tx, _rx) = mpsc::channel();
+        let watcher = ValetWatcher::start(&home, &[], tx).unwrap();
+        assert!(!watcher.needs_restart(&home, &[]));
+
+        std::fs::create_dir_all(home.join("Supervisor")).unwrap();
+
+        assert!(watch_set(&home, &[]).contains(&home.join("Supervisor")));
+        assert!(watcher.needs_restart(&home, &[]), "valet install created Supervisor/");
     }
 }

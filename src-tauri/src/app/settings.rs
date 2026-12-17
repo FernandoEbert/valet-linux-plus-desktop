@@ -13,13 +13,15 @@ use serde::{Deserialize, Serialize};
 pub struct Settings {
     /// Desktop notification when a running service stops.
     pub notify_service_down: bool,
+    /// Desktop notification when a Supervisor job keeps exiting (FATAL).
+    pub notify_job_failed: bool,
     /// Closing the window keeps the app in the tray (only when a tray host exists).
     pub close_to_tray: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { notify_service_down: true, close_to_tray: true }
+        Self { notify_service_down: true, notify_job_failed: true, close_to_tray: true }
     }
 }
 
@@ -65,14 +67,18 @@ mod tests {
         let path = settings_path(tmp.path());
         fs::write(&path, r#"{"close_to_tray": false, "unknown": 1}"#).unwrap();
 
-        assert_eq!(Settings::load(&path), Settings { notify_service_down: true, close_to_tray: false });
+        assert_eq!(
+            Settings::load(&path),
+            Settings { notify_service_down: true, notify_job_failed: true, close_to_tray: false },
+            "files from older versions have no notify_job_failed"
+        );
     }
 
     #[test]
     fn roundtrips_and_creates_the_directory() {
         let tmp = tempfile::tempdir().unwrap();
         let path = settings_path(&tmp.path().join("nested/dir"));
-        let settings = Settings { notify_service_down: false, close_to_tray: true };
+        let settings = Settings { notify_service_down: false, notify_job_failed: false, close_to_tray: true };
 
         settings.save(&path).unwrap();
         assert_eq!(Settings::load(&path), settings);

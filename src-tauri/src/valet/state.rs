@@ -131,7 +131,7 @@ mod tests {
 
     /// Parity check against the real machine: `cargo test -- --ignored real_machine`.
     #[test]
-    #[ignore = "needs valet >= 2.1.3 installed on this machine"]
+    #[ignore = "needs valet >= 2.7.0 installed on this machine (services include supervisor)"]
     fn real_machine_cli_and_files_agree() {
         let runner = NativeRunner::default();
         let env = HostEnv {

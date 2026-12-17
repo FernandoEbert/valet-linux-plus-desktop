@@ -9,7 +9,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use super::{monitor, window};
 use crate::valet::actions::{Action, run_in_session};
-use crate::valet::model::ValetState;
+use crate::valet::model::{JobState, ValetState};
 
 const TRAY_ID: &str = "main";
 const SITE_PREFIX: &str = "site:";
@@ -19,16 +19,37 @@ const MAX_SITES: usize = 40;
 const ICON: &[u8] = include_bytes!("../../icons/tray/tray.png");
 const ICON_ALERT: &[u8] = include_bytes!("../../icons/tray/tray-alert.png");
 
-/// Status line and whether something needs attention (an installed service is stopped).
+/// Status line and whether something needs attention (an installed service is stopped, or a
+/// Supervisor job keeps exiting).
 pub fn tray_summary(state: Option<&ValetState>) -> (String, bool) {
     let Some(state) = state else { return ("Reading Valet state…".into(), false) };
     let stopped: Vec<&str> =
         state.services.iter().filter(|s| s.active == Some(false)).map(|s| s.name.as_str()).collect();
-    if stopped.is_empty() {
-        ("All services running".into(), false)
-    } else {
+    let failing: Vec<&str> = state
+        .supervisor
+        .iter()
+        .flat_map(|s| s.jobs.iter())
+        .filter(|job| job.state == JobState::Fatal)
+        .map(|job| job.name.as_str())
+        .collect();
+    if !stopped.is_empty() {
         (format!("Stopped: {}", stopped.join(", ")), true)
+    } else if !failing.is_empty() {
+        (format!("Failing: {}", failing.join(", ")), true)
+    } else {
+        ("All services running".into(), false)
     }
+}
+
+/// "Supervisor: 3/4 jobs running" (a job counts when any of its processes runs). `None` without
+/// Supervisor or jobs.
+pub fn supervisor_summary(state: Option<&ValetState>) -> Option<String> {
+    let supervisor = state?.supervisor.as_ref().filter(|s| s.enabled && !s.jobs.is_empty())?;
+    if supervisor.active == Some(false) {
+        return Some("Supervisor: stopped".into());
+    }
+    let running = supervisor.jobs.iter().filter(|job| job.running > 0).count();
+    Some(format!("Supervisor: {running}/{} jobs running", supervisor.jobs.len()))
 }
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
@@ -57,6 +78,10 @@ pub fn update(app: &AppHandle, state: &ValetState) {
 fn build_menu(app: &AppHandle, state: Option<&ValetState>) -> tauri::Result<Menu<Wry>> {
     let (summary, _) = tray_summary(state);
     let status = MenuItemBuilder::with_id("status", summary).enabled(false).build(app)?;
+    let mut menu = MenuBuilder::new(app).item(&status);
+    if let Some(jobs) = supervisor_summary(state) {
+        menu = menu.item(&MenuItemBuilder::with_id("supervisor", jobs).enabled(false).build(app)?);
+    }
 
     let mut sites = SubmenuBuilder::new(app, "Sites");
     let all = state.map(|s| s.sites.as_slice()).unwrap_or_default();
@@ -69,9 +94,7 @@ fn build_menu(app: &AppHandle, state: Option<&ValetState>) -> tauri::Result<Menu
         sites = sites.separator().text("open", format!("{} more in the app…", all.len() - MAX_SITES));
     }
 
-    MenuBuilder::new(app)
-        .item(&status)
-        .separator()
+    menu.separator()
         .text("open", "Open Valet Linux+")
         .text("restart-all", "Restart all services")
         .item(&sites.build()?)
@@ -137,5 +160,48 @@ mod tests {
             ("Stopped: nginx, mysql".into(), true)
         );
         assert_eq!(tray_summary(Some(&with_services(&[]))), ("All services running".into(), false));
+    }
+
+    fn with_jobs(active: Option<bool>, jobs: &[(&str, JobState, u32)]) -> ValetState {
+        let mut state = with_services(&[("nginx", Some(true))]);
+        state.supervisor = Some(crate::valet::model::SupervisorSummary {
+            enabled: true,
+            active,
+            jobs: jobs
+                .iter()
+                .map(|(name, job_state, running)| {
+                    serde_json::from_value(serde_json::json!({"name": name, "state": job_state, "running": running}))
+                        .expect("job")
+                })
+                .collect(),
+        });
+        state
+    }
+
+    #[test]
+    fn flags_failing_jobs() {
+        let state = with_jobs(Some(true), &[("a", JobState::Running, 1), ("b", JobState::Fatal, 0)]);
+        assert_eq!(tray_summary(Some(&state)), ("Failing: b".into(), true));
+    }
+
+    #[test]
+    fn summarizes_the_supervisor_jobs() {
+        assert_eq!(supervisor_summary(None), None);
+        assert_eq!(supervisor_summary(Some(&with_services(&[]))), None, "CLI without supervisor");
+        assert_eq!(supervisor_summary(Some(&with_jobs(Some(true), &[]))), None, "no jobs");
+
+        let state = with_jobs(
+            Some(true),
+            &[
+                ("a", JobState::Running, 1),
+                ("b", JobState::Partial, 2),
+                ("c", JobState::Fatal, 0),
+                ("d", JobState::Running, 1),
+            ],
+        );
+        assert_eq!(supervisor_summary(Some(&state)).as_deref(), Some("Supervisor: 3/4 jobs running"));
+
+        let stopped = with_jobs(Some(false), &[("a", JobState::Unknown, 0)]);
+        assert_eq!(supervisor_summary(Some(&stopped)).as_deref(), Some("Supervisor: stopped"));
     }
 }

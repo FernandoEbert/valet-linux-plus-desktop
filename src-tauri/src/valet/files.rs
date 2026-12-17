@@ -87,6 +87,7 @@ pub fn from_files(runner: &dyn HostRunner, env: &HostEnv, valet: Option<&Path>) 
         sites,
         services,
         drivers: None,
+        supervisor: None,
         source: Source::Files,
         valet_path: valet.map(|v| v.to_string_lossy().into_owned()),
         warnings: services_warning.into_iter().collect(),
@@ -276,6 +277,7 @@ fn service_specs(global_php: Option<&str>, sites: &[Site]) -> Vec<ServiceSpec> {
         ServiceSpec::new("mysql", &["mariadb", "mysql"]),
         ServiceSpec::new("redis", &["redis-server", "redis"]),
         ServiceSpec::new("mailpit", &["mailpit"]),
+        ServiceSpec::new("supervisor", &["valet-supervisor"]),
     ]);
     specs
 }
@@ -365,7 +367,8 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     const SYSTEMCTL: &str = "systemctl show --property=LoadState,ActiveState -- \
-        nginx dnsmasq php8.3-fpm php83-fpm php-fpm php8.5-fpm php85-fpm mariadb mysql redis-server redis mailpit";
+        nginx dnsmasq php8.3-fpm php83-fpm php-fpm php8.5-fpm php85-fpm mariadb mysql redis-server redis mailpit \
+        valet-supervisor";
 
     struct Fixture {
         _tmp: tempfile::TempDir,
@@ -468,6 +471,7 @@ mod tests {
                     "LoadState=not-found\nActiveState=inactive", // redis-server
                     "LoadState=not-found\nActiveState=inactive", // redis
                     "LoadState=not-found\nActiveState=inactive", // mailpit
+                    "LoadState=not-found\nActiveState=inactive", // valet-supervisor
                 ]
                 .join("\n\n"),
             )
@@ -559,6 +563,7 @@ mod tests {
                 ("mysql", "mariadb", Some(true)),
                 ("redis", "redis-server", None),
                 ("mailpit", "mailpit", None),
+                ("supervisor", "valet-supervisor", None),
             ]
         );
         assert!(state.warnings.is_empty());
