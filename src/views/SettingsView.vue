@@ -8,6 +8,7 @@ import { useUpdaterStore } from "../stores/updater";
 
 interface AppSettings {
   notify_service_down: boolean;
+  notify_job_failed: boolean;
   close_to_tray: boolean;
   tray_available: boolean;
 }
@@ -87,6 +88,12 @@ async function setAutostart(on: boolean): Promise<void> {
         label="Notify when a service stops"
         description="Desktop notification when nginx, PHP-FPM, MySQL or another running service goes down."
         @update:model-value="save({ notify_service_down: $event })"
+      />
+      <ToggleSwitch
+        :model-value="settings.notify_job_failed"
+        label="Notify when a Supervisor job fails"
+        description="Desktop notification when a Supervisor job keeps exiting (FATAL)."
+        @update:model-value="save({ notify_job_failed: $event })"
       />
     </section>
     <p v-else-if="!error" class="text-zinc-500">Loading…</p>

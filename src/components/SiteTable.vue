@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import type { Driver, Site, SiteType } from "../types/valet";
+import { RouterLink } from "vue-router";
+import { jobsOfSite } from "../supervisor";
+import type { Driver, Site, SiteType, SupervisorJob } from "../types/valet";
 import DriverDialog from "./DriverDialog.vue";
 import IsolatePhpDialog from "./IsolatePhpDialog.vue";
 import SiteActions from "./SiteActions.vue";
@@ -11,7 +13,11 @@ const props = defineProps<{
   globalPhp: string | null;
   /** null when the installed valet has no `valet driver` command. */
   drivers: Driver[] | null;
+  /** Supervisor jobs; null when Supervisor is unavailable or not enabled. */
+  jobs: SupervisorJob[] | null;
 }>();
+
+const jobCount = (site: Site): number => (props.jobs ? jobsOfSite(props.jobs, site.name).length : 0);
 
 const openError = ref<string | null>(null);
 // One dialog for the whole table. Keyed by name, so it closes by itself if the site goes away.
@@ -54,7 +60,17 @@ function phpSource(site: Site): string | null {
         </thead>
         <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800">
           <tr v-for="site in sites" :key="site.domain" class="hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
-            <td class="px-4 py-2 font-mono text-[13px] whitespace-nowrap">{{ site.url }}</td>
+            <td class="px-4 py-2 font-mono text-[13px] whitespace-nowrap">
+              {{ site.url }}
+              <RouterLink
+                v-if="jobCount(site)"
+                :to="{ path: '/supervisor', query: { site: site.name } }"
+                class="ml-2 rounded bg-zinc-100 px-1.5 py-0.5 font-sans text-xs text-zinc-700 ring-1 ring-zinc-200 ring-inset hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:ring-zinc-700 dark:hover:bg-zinc-700"
+                :title="`Supervisor jobs of ${site.name}`"
+              >
+                {{ jobCount(site) }} {{ jobCount(site) === 1 ? "job" : "jobs" }}
+              </RouterLink>
+            </td>
             <td class="px-3 py-2 whitespace-nowrap">
               <span class="rounded px-1.5 py-0.5 text-xs ring-1 ring-inset" :class="typeClass[site.type]">
                 {{ site.type }}

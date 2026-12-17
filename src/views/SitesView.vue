@@ -57,6 +57,7 @@ async function pickFolder(): Promise<void> {
       :php-versions="state?.php.installed ?? []"
       :global-php="state?.php.global ?? null"
       :drivers="state?.drivers ?? null"
+      :jobs="state?.supervisor?.enabled ? state.supervisor.jobs : null"
     />
     <LinkDialog :path="linkPath" :domain="state?.domain ?? 'test'" @close="linkPath = null" />
   </div>

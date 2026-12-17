@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { invoke } from "@tauri-apps/api/core";
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, ref } from "vue";
 import CheckboxField from "../components/CheckboxField.vue";
-import type { LogFile, LogTail } from "../types/valet";
+import LogTail from "../components/LogTail.vue";
+import type { LogFile } from "../types/valet";
 
 const LINE_OPTIONS = [100, 200, 500, 1000, 2000];
 
@@ -10,11 +11,8 @@ const files = ref<LogFile[]>([]);
 const selected = ref<string | null>(null);
 const lines = ref(200);
 const follow = ref(true);
-const tail = ref<LogTail | null>(null);
+const tailSize = ref<number | null>(null);
 const error = ref<string | null>(null);
-const output = ref<HTMLElement | null>(null);
-let timer: ReturnType<typeof setInterval> | null = null;
-let reading = false;
 
 const options = computed(() => files.value.filter((f) => f.size > 0 || f.name === "nginx-error.log" || f.name === selected.value));
 
@@ -33,40 +31,7 @@ async function loadFiles(): Promise<void> {
   }
 }
 
-async function read(): Promise<void> {
-  if (!selected.value || reading) return;
-  reading = true;
-  const el = output.value;
-  const atBottom = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-  try {
-    tail.value = await invoke<LogTail>("read_log", { name: selected.value, lines: lines.value });
-    error.value = null;
-    if (atBottom) {
-      await nextTick();
-      output.value?.scrollTo({ top: output.value.scrollHeight });
-    }
-  } catch (e) {
-    error.value = String(e);
-  } finally {
-    reading = false;
-  }
-}
-
-watch([selected, lines], () => void read());
-watch(
-  follow,
-  (on) => {
-    if (timer) clearInterval(timer);
-    timer = on ? setInterval(() => document.visibilityState === "visible" && void read(), 2000) : null;
-  },
-  { immediate: true },
-);
-
-onMounted(async () => {
-  await loadFiles();
-  await read();
-});
-onUnmounted(() => timer && clearInterval(timer));
+onMounted(loadFiles);
 </script>
 
 <template>
@@ -84,14 +49,17 @@ onUnmounted(() => timer && clearInterval(timer));
         <option v-for="n in LINE_OPTIONS" :key="n" :value="n">last {{ n }} lines</option>
       </select>
       <CheckboxField v-model="follow" class="text-sm text-zinc-600 dark:text-zinc-400">Follow</CheckboxField>
-      <span v-if="tail" class="ml-auto text-xs text-zinc-500">{{ size(tail.size) }}</span>
+      <span v-if="tailSize !== null" class="ml-auto text-xs text-zinc-500">{{ size(tailSize) }}</span>
     </div>
 
     <p v-if="error" class="font-mono text-xs text-red-600 dark:text-red-400">{{ error }}</p>
 
-    <pre
-      ref="output"
-      class="min-h-80 flex-1 overflow-auto rounded-lg border border-zinc-200 bg-white p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap dark:border-zinc-800 dark:bg-zinc-900"
-    ><template v-if="tail?.truncated"><span class="text-zinc-400">… earlier lines omitted&#10;</span></template>{{ tail?.lines.join("\n") || (selected ? "(empty)" : "No logs in ~/.config/valet/Log") }}</pre>
+    <LogTail
+      :name="selected"
+      :lines="lines"
+      :follow="follow"
+      empty-text="No logs in ~/.config/valet/Log"
+      @loaded="tailSize = $event.size"
+    />
   </div>
 </template>

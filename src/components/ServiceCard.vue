@@ -23,8 +23,12 @@ const status = computed(() => {
 const key = computed<ValetService | null>(() => {
   const name = props.service.name;
   if (name === `php${props.globalPhp}`) return "php";
-  return (["nginx", "dnsmasq", "mysql", "redis", "mailpit"] as const).find((s) => s === name) ?? null;
+  return (["nginx", "dnsmasq", "mysql", "redis", "mailpit", "supervisor"] as const).find((s) => s === name) ?? null;
 });
+
+const stopConfirm = computed(() =>
+  key.value === "supervisor" ? "Stop supervisor? Every Supervisor job stops." : `Stop ${props.service.name}?`,
+);
 </script>
 
 <template>
@@ -54,11 +58,13 @@ const key = computed<ValetService | null>(() => {
         v-if="service.active && key !== 'dnsmasq'"
         variant="danger"
         :action="{ kind: 'stop', service: key }"
-        :options="{ label: `Stopping ${service.name}`, confirm: `Stop ${service.name}?` }"
+        :options="{ label: `Stopping ${service.name}`, confirm: stopConfirm }"
       >
         Stop
       </ActionButton>
     </div>
-    <p v-else-if="service.active !== null" class="mt-3 text-xs text-zinc-400">Managed by valet isolate</p>
+    <p v-else-if="service.active !== null && service.name.startsWith('php')" class="mt-3 text-xs text-zinc-400">
+      Managed by valet isolate
+    </p>
   </div>
 </template>
