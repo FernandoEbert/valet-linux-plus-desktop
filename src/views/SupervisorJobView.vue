@@ -9,7 +9,7 @@ import SupervisorJobForm from "../components/SupervisorJobForm.vue";
 import { formatSize, LOG_LINE_OPTIONS } from "../logs";
 import { useVisiblePolling } from "../polling";
 import { useValetStore } from "../stores/valet";
-import { statusClass, statusLabel } from "../supervisor";
+import { LOG_CLEAR_MIN_VALET, statusClass, statusLabel, supportsLogClear } from "../supervisor";
 import type { SupervisorReport } from "../types/valet";
 
 /** Route parameter: the job name (never passed to an action unless the job exists). */
@@ -23,8 +23,10 @@ const router = useRouter();
 const report = ref<SupervisorReport | null>(null);
 const error = ref<string | null>(null);
 
+const logTail = ref<InstanceType<typeof LogTail> | null>(null);
 const logLines = ref(200);
 const logSize = ref<number | null>(null);
+const canClearLog = computed(() => supportsLogClear(state.value?.valet_version));
 
 // Processes and uptimes change without touching any file, so this screen polls while visible.
 const { run: reload } = useVisiblePolling(async () => {
@@ -155,9 +157,21 @@ watch(
             <select v-model.number="logLines" class="select text-sm" aria-label="Lines">
               <option v-for="n in LOG_LINE_OPTIONS" :key="n" :value="n">last {{ n }} lines</option>
             </select>
+            <span :title="canClearLog ? undefined : `Needs valet-linux-plus >= ${LOG_CLEAR_MIN_VALET}`">
+              <ActionButton
+                variant="danger"
+                :action="{ kind: 'supervisor_clear_log', name: job.name }"
+                :options="{ label: `Clearing the log of ${job.name}`, confirm: `Clear the log of ${job.name}?` }"
+                :disabled="!job.log || !canClearLog"
+                @done="(ok) => ok && logTail?.reload()"
+              >
+                Clear
+              </ActionButton>
+            </span>
           </div>
         </div>
         <LogTail
+          ref="logTail"
           :name="job.log || null"
           :lines="logLines"
           follow

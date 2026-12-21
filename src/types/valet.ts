@@ -159,7 +159,9 @@ export type Action =
   | { kind: "supervisor_remove"; name: string }
   /** `name: null` acts on every job. */
   | { kind: "supervisor_start" | "supervisor_stop" | "supervisor_restart"; name: string | null }
-  | { kind: "supervisor_rebuild" };
+  | { kind: "supervisor_rebuild" }
+  /** Empties the log of a job (valet-linux-plus >= 2.8.0). */
+  | { kind: "supervisor_clear_log"; name: string };
 
 export interface ActionResult {
   success: boolean;

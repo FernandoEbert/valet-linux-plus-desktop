@@ -18,7 +18,7 @@ It shows and manages your Valet environment from a window and the system tray: s
 - **Sites:** parked, linked and proxied sites in one table, with URL, type, effective PHP (isolated → `.valetphprc` → global), SSL, folder and custom nginx. Open in the browser or the file manager, secure/unsecure, isolate to any installed PHP, change the driver that serves the site, unlink, and link a new folder.
 - **Paths:** park and forget folders.
 - **PHP:** switch the version Valet serves (`valet use`, optionally `--update-cli`), or only the `php` of your terminal.
-- **Supervisor:** keep queue workers, Horizon, the scheduler or a Vite dev server running in the background, like on Forge or RunCloud. List the jobs with their status (`RUNNING 2/5`), create and edit them with command presets and a live preview of the Supervisor config, start, stop, restart or remove them, and follow their processes and log. Jobs run with the PHP of their project.
+- **Supervisor:** keep queue workers, Horizon, the scheduler or a Vite dev server running in the background, like on Forge or RunCloud. List the jobs with their status (`RUNNING 2/5`), create and edit them with command presets and a live preview of the Supervisor config, start, stop, restart or remove them, and follow their processes and log (scroll back up to 2000 lines and clear it). Jobs run with the PHP of their project.
 - **Logs:** tail of the nginx and Supervisor logs in `~/.config/valet/Log`, with follow.
 - **Tray:** service status, Supervisor jobs running, restart all, quick access to sites. Closing the window keeps the app in the tray.
 - **Notifications** when a running service stops or a Supervisor job keeps failing, and **live updates** when Valet changes from a terminal (`valet link`, `park`, `secure`, `supervisor:new`…).
@@ -64,7 +64,7 @@ No minimum Valet version is required:
 
 Changing the driver of a site needs valet-linux-plus `>= 2.6.0`, the first version with `valet driver`. With an older version the option stays disabled in the site menu.
 
-Supervisor jobs need valet-linux-plus `>= 2.7.0`; before that the Supervisor screen is not listed. Supervisor itself is enabled once with `valet install` (the screen shows the command to copy).
+Supervisor jobs need valet-linux-plus `>= 2.7.0`; before that the Supervisor screen is not listed. Clearing the log of a job needs `>= 2.8.0` (`valet supervisor:logs --clear`); before that the button is disabled. Supervisor itself is enabled once with `valet install` (the screen shows the command to copy).
 
 Secrets stored in `~/.config/valet/config.json` (such as database credentials) are never read into the app.
 
