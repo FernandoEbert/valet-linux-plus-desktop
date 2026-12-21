@@ -1,6 +1,6 @@
 [package]
 name = "valet-linux-plus-desktop"
-version = "0.3.0"
+version = "0.3.1"
 description = "Optional desktop UI for valet-linux-plus"
 authors = ["Fernando Ebert"]
 license = "MIT"
