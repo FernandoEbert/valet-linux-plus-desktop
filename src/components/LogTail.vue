@@ -57,6 +57,8 @@ watch(
 );
 
 onMounted(() => void read());
+/** Lets the parent read again right away, e.g. after clearing the log. */
+defineExpose({ reload: read });
 onUnmounted(() => timer && clearInterval(timer));
 </script>
 

@@ -134,6 +134,10 @@ pub enum Action {
     },
     /// Reads the PATH of the user's shell again and rewrites every job.
     SupervisorRebuild,
+    /// Empties the log of a job and deletes its rotated backups (valet-linux-plus >= 2.8.0).
+    SupervisorClearLog {
+        name: String,
+    },
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -231,6 +235,7 @@ impl Action {
             Self::SupervisorStop { name } => control_args("supervisor:stop", name.as_deref())?,
             Self::SupervisorRestart { name } => control_args("supervisor:restart", name.as_deref())?,
             Self::SupervisorRebuild => vec!["supervisor:rebuild".into()],
+            Self::SupervisorClearLog { name } => vec!["supervisor:logs".into(), job_name(name)?, "--clear".into()],
             Self::Use { php, update_cli } => {
                 let mut args = vec!["use".into(), php_version(php)?];
                 if *update_cli {
@@ -447,6 +452,10 @@ mod tests {
         assert_eq!(args(Action::SupervisorStop { name: None }), ["supervisor:stop", "--all"]);
         assert_eq!(args(Action::SupervisorRestart { name: None }), ["supervisor:restart", "--all"]);
         assert_eq!(args(Action::SupervisorRebuild), ["supervisor:rebuild"]);
+        assert_eq!(
+            args(Action::SupervisorClearLog { name: "shop-horizon".into() }),
+            ["supervisor:logs", "shop-horizon", "--clear"]
+        );
     }
 
     fn job_input(directory: &Path) -> SupervisorJobInput {
@@ -490,6 +499,8 @@ mod tests {
             Action::Stop { service: Some(ValetService::Dnsmasq) },
             Action::SupervisorRemove { name: "--all".into() },
             Action::SupervisorRestart { name: Some("-h".into()) },
+            Action::SupervisorClearLog { name: "--all".into() },
+            Action::SupervisorClearLog { name: "../config".into() },
         ];
         for action in bad {
             assert!(matches!(action.to_args(), Err(ActionError::Invalid { .. })), "{action:?}");
@@ -513,6 +524,8 @@ mod tests {
         assert_eq!(action, Action::SupervisorRebuild);
         let action: Action = serde_json::from_str(r#"{"kind":"supervisor_restart","name":null}"#).unwrap();
         assert_eq!(action, Action::SupervisorRestart { name: None });
+        let action: Action = serde_json::from_str(r#"{"kind":"supervisor_clear_log","name":"shop-horizon"}"#).unwrap();
+        assert_eq!(action, Action::SupervisorClearLog { name: "shop-horizon".into() });
         let action: Action = serde_json::from_str(
             r#"{"kind":"supervisor_new","name":null,"job":{"directory":"/srv/shop","command":"php artisan horizon",
                 "php":"auto","numprocs":2,"autostart":true,"autorestart":false,"extra":""}}"#,
@@ -538,6 +551,7 @@ mod tests {
         assert!(!Action::SupervisorRemove { name: "a".into() }.privileged());
         assert!(!Action::SupervisorRestart { name: None }.privileged());
         assert!(!Action::SupervisorRebuild.privileged());
+        assert!(!Action::SupervisorClearLog { name: "a".into() }.privileged());
     }
 
     #[test]

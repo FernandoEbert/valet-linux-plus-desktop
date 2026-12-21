@@ -3,6 +3,20 @@ import type { JobState, SupervisorJob } from "./types/valet";
 /** Same rule the backend enforces: never starts with `-`, so it can't be read as an option. */
 export const JOB_NAME_RE = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/;
 export const MAX_NUMPROCS = 50;
+/** First valet-linux-plus with `supervisor:logs --clear`. */
+export const LOG_CLEAR_MIN_VALET = "2.8.0";
+
+/** Whether the installed valet can clear a job log; false when its version is unknown. */
+export function supportsLogClear(valetVersion: string | null | undefined): boolean {
+  const parse = (v: string) => v.split(".").map((part) => Number.parseInt(part, 10) || 0);
+  const installed = valetVersion?.match(/\d+(?:\.\d+)*/)?.[0];
+  if (!installed) return false;
+  const [have, need] = [parse(installed), parse(LOG_CLEAR_MIN_VALET)];
+  for (let i = 0; i < need.length; i++) {
+    if ((have[i] ?? 0) !== need[i]) return (have[i] ?? 0) > need[i];
+  }
+  return true;
+}
 
 /** Common long-running commands of a Laravel project. */
 export const COMMAND_PRESETS: { label: string; command: string }[] = [

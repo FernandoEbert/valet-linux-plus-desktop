@@ -6,9 +6,10 @@ import { RouterLink, useRouter } from "vue-router";
 import ActionButton from "../components/ActionButton.vue";
 import LogTail from "../components/LogTail.vue";
 import SupervisorJobForm from "../components/SupervisorJobForm.vue";
+import { formatSize, LOG_LINE_OPTIONS } from "../logs";
 import { useVisiblePolling } from "../polling";
 import { useValetStore } from "../stores/valet";
-import { statusClass, statusLabel } from "../supervisor";
+import { LOG_CLEAR_MIN_VALET, statusClass, statusLabel, supportsLogClear } from "../supervisor";
 import type { SupervisorReport } from "../types/valet";
 
 /** Route parameter: the job name (never passed to an action unless the job exists). */
@@ -21,6 +22,11 @@ const router = useRouter();
 
 const report = ref<SupervisorReport | null>(null);
 const error = ref<string | null>(null);
+
+const logTail = ref<InstanceType<typeof LogTail> | null>(null);
+const logLines = ref(200);
+const logSize = ref<number | null>(null);
+const canClearLog = computed(() => supportsLogClear(state.value?.valet_version));
 
 // Processes and uptimes change without touching any file, so this screen polls while visible.
 const { run: reload } = useVisiblePolling(async () => {
@@ -142,9 +148,36 @@ watch(
 
       <SupervisorJobForm :job="job" />
 
-      <section class="flex flex-col">
-        <h2 class="mb-3 text-xs font-semibold tracking-wide text-zinc-500 uppercase">Log</h2>
-        <LogTail :name="job.log || null" :lines="200" follow empty-text="This job has no log." />
+      <!-- A fixed height lets the log scroll inside its own box and keep following new lines. -->
+      <section class="flex h-[70vh] min-h-96 flex-col">
+        <div class="mb-3 flex flex-wrap items-center gap-3">
+          <h2 class="text-xs font-semibold tracking-wide text-zinc-500 uppercase">Log</h2>
+          <div class="ml-auto flex flex-wrap items-center gap-3">
+            <span v-if="job.log && logSize !== null" class="text-xs text-zinc-500">{{ formatSize(logSize) }}</span>
+            <select v-model.number="logLines" class="select text-sm" aria-label="Lines">
+              <option v-for="n in LOG_LINE_OPTIONS" :key="n" :value="n">last {{ n }} lines</option>
+            </select>
+            <span :title="canClearLog ? undefined : `Needs valet-linux-plus >= ${LOG_CLEAR_MIN_VALET}`">
+              <ActionButton
+                variant="danger"
+                :action="{ kind: 'supervisor_clear_log', name: job.name }"
+                :options="{ label: `Clearing the log of ${job.name}`, confirm: `Clear the log of ${job.name}?` }"
+                :disabled="!job.log || !canClearLog"
+                @done="(ok) => ok && logTail?.reload()"
+              >
+                Clear
+              </ActionButton>
+            </span>
+          </div>
+        </div>
+        <LogTail
+          ref="logTail"
+          :name="job.log || null"
+          :lines="logLines"
+          follow
+          empty-text="This job has no log."
+          @loaded="logSize = $event.size"
+        />
       </section>
     </template>
 
